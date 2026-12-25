@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Local LLM Leaderboard v0.1 · MoE 25% 热专家显存折算交互图</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --page-bg: #f8fafc;
+    --border: #e2e8f0;
+    --grid: #eef2f6;
+    --text: #0f172a;
+    --muted: #64748b;
+    --sweet: rgba(16, 185, 129, 0.09);
+    --sweet-border: rgba(16, 185, 129, 0.28);
+    --accent: #0f766e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 20px 24px 32px;
+    background: var(--page-bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  .container {
+    max-width: 1480px;
+    margin: 0 auto;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px 24px 18px;
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04);
+  }
+  .header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .title-block h1 {
+    margin: 0 0 4px;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .title-block p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 12px;
+  }
+  .preset-group {
+    display: flex;
+    gap: 4px;
+  }
+  button.preset {
+    border: 1px solid var(--border);
+    background: #fff;
+    color: var(--text);
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    font-weight: 500;
+  }
+  button.preset:hover { background: #f1f5f9; }
+  button.preset.active {
+    background: #0f172a;
+    color: #fff;
+    border-color: #0f172a;
+  }
+  .slider-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding-left: 6px;
+    border-left: 1px solid var(--border);
+  }
+  input[type="range"] {
+    width: 140px;
+    accent-color: #0f766e;
+    cursor: pointer;
+  }
+  .pct-badge {
+    display: inline-block;
+    min-width: 44px;
+    text-align: center;
+    background: #e6fffa;
+    color: #0f766e;
+    border: 1px solid #99f6e4;
+    border-radius: 6px;
+    padding: 2px 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  .toggle-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
+    padding-left: 6px;
+    border-left: 1px solid var(--border);
+    user-select: none;
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 12px 0 14px;
+    align-items: center;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: #fff;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text);
+    cursor: pointer;
+    user-select: none;
+    transition: all 0.15s ease;
+  }
+  .pill:hover { border-color: #94a3b8; }
+  .pill.inactive { opacity: 0.35; background: #f8fafc; }
+  .pill .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .legend-hint {
+    margin-left: auto;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .chart-wrap {
+    position: relative;
+    width: 100%;
+    overflow: hidden;
+  }
+  svg#chart {
+    width: 100%;
+    height: auto;
+    display: block;
+    font-family: inherit;
+  }
+  .tooltip {
+    position: fixed;
+    pointer-events: none;
+    z-index: 100;
+    background: rgba(15, 23, 42, 0.96);
+    color: #f8fafc;
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-size: 12px;
+    line-height: 1.5;
+    width: 310px;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.24);
+    opacity: 0;
+    transform: translateY(4px);
+    transition: opacity 0.1s ease, transform 0.1s ease;
+  }
+  .tooltip.show { opacity: 1; transform: translateY(0); }
+  .tt-title { font-weight: 700; font-size: 12.5px; margin-bottom: 4px; color: #fff; }
+  .tt-meta { color: #cbd5e1; font-size: 11.5px; margin-bottom: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .tt-badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+  .tt-badge.frontier { background: #059669; color: #fff; }
+  .tt-badge.moe { background: #0284c7; color: #fff; }
+  .tt-badge.dense { background: #7c3aed; color: #fff; }
+  .tt-badge.broken { background: #e11d48; color: #fff; }
+  .tt-grid {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2px 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  .tt-k { color: #94a3b8; }
+  .tt-v { color: #f8fafc; font-weight: 600; text-align: right; }
+  .tt-bar-label { font-size: 11px; color: #cbd5e1; margin: 9px 0 4px; }
+  .tt-bar {
+    height: 10px;
+    border-radius: 5px;
+    overflow: hidden;
+    display: flex;
+    background: #334155;
+  }
+  .tt-bar .seg-rest { background: #94a3b8; }
+  .tt-bar .seg-hot { background: #38bdf8; }
+  .tt-bar .seg-ram { background: #fbbf24; }
+  .tt-bar-legend {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10.5px;
+    color: #94a3b8;
+    margin-top: 3px;
+    font-variant-numeric: tabular-nums;
+  }
+  .footer {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .footer code {
+    background: #f1f5f9;
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: #334155;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <div class="title-block">
+      <h1>本地大模型实战显存折算 · Intelligence vs. VRAM（MoE 热专家视角）</h1>
+      <p>数据源：<code>OpenEvals/local-llm-leaderboard v0.1</code>（2026-12-24）· <b>稠密/全注意力保留 256K KV；稀疏注意力（Qwen4 / 3.8-Flash-Next / DeepSeek）常驻 32K KV</b></p>
+    </div>
+    <div class="controls">
+      <div class="preset-group">
+        <button class="preset" data-pct="100">100% 官方</button>
+        <button class="preset" data-pct="40">40% 甜点</button>
+        <button class="preset active" data-pct="25">25% (≈80%命中)</button>
+        <button class="preset" data-pct="0">0% 全内存</button>
+      </div>
+      <div class="slider-wrap">
+        <span>MoE 显存专家</span>
+        <input id="pctSlider" type="range" min="0" max="100" step="1" value="25" />
+        <span id="pctVal" class="pct-badge">25%</span>
+      </div>
+      <label class="toggle-label">
+        <input id="toggleAllLabels" type="checkbox" />
+        显示更多标签
+      </label>
+    </div>
+  </div>
+
+  <div id="legend" class="legend"></div>
+
+  <div class="chart-wrap">
+    <svg id="chart" viewBox="0 0 1400 660" preserveAspectRatio="xMidYMid meet"></svg>
+  </div>
+
+  <div class="footer">
+    <div>折算公式：<code>实战显存 = min_vram_gb − (1 − p) × experts_gb − (稀疏注意力 ? 7/8 × KV@256K : 0)</code></div>
+    <div>悬停任意散点查看精确显存拆解与分项得分 · 点击顶部图例可筛选/隔离家族</div>
+  </div>
+</div>
+
+<div id="tooltip" class="tooltip"></div>
+
+<script>
+const DATA = {"items": [{"model": "DeepSeek-V4.1-Flash UD-Q2_K_XL (llama.cpp, default)", "family": "DeepSeek-V4.1-Flash", "raw_family": "DeepSeek-V4.1-Flash", "quant": "UD-Q2_K_XL", "engine": "llama.cpp", "index": 82.65, "ci_low": 76.9, "ci_high": 87.6, "deepswe": 82.3, "tb21": 83.0, "file_gb": 334.79, "min_vram": 201.3, "min_uni": 337.2, "experts_gb": 191.14, "rest_gb": 10.16, "kv_buf_gb": 2.41, "est_kv_gb": 0.91, "sparse_kv": true, "kv_save_gb": 0.8, "is_moe": true, "broken": false, "color": "#ea580c"}, {"model": "DeepSeek-V4.1-Flash UD-IQ2_XXS (llama.cpp, default)", "family": "DeepSeek-V4.1-Flash", "raw_family": "DeepSeek-V4.1-Flash", "quant": "UD-IQ2_XXS", "engine": "llama.cpp", "index": 79.4, "ci_low": 73.5, "ci_high": 84.7, "deepswe": 77.0, "tb21": 81.8, "file_gb": 300.48, "min_vram": 167.0, "min_uni": 302.9, "experts_gb": 156.88, "rest_gb": 10.12, "kv_buf_gb": 2.42, "est_kv_gb": 0.92, "sparse_kv": true, "kv_save_gb": 0.8, "is_moe": true, "broken": false, "color": "#ea580c"}, {"model": "Muse-Glimmer-1.5-30B Q8_0 (llama.cpp, default)", "family": "Muse Glimmer 1.5", "raw_family": "Muse Glimmer 1.5", "quant": "Q8_0", "engine": "llama.cpp", "index": 77.1, "ci_low": 71.0, "ci_high": 82.6, "deepswe": 73.5, "tb21": 80.7, "file_gb": 29.61, "min_vram": 33.3, "min_uni": 34.7, "experts_gb": 0.0, "rest_gb": 33.3, "kv_buf_gb": 5.09, "est_kv_gb": 3.59, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": false, "broken": false, "color": "#7c3aed"}, {"model": "DeepSeek-V4.1-Flash UD-IQ1_S (llama.cpp, default)", "family": "DeepSeek-V4.1-Flash", "raw_family": "DeepSeek-V4.1-Flash", "quant": "UD-IQ1_S", "engine": "llama.cpp", "index": 76.5, "ci_low": 70.3, "ci_high": 82.1, "deepswe": 73.5, "tb21": 79.5, "file_gb": 232.98, "min_vram": 124.2, "min_uni": 235.4, "experts_gb": 115.23, "rest_gb": 8.97, "kv_buf_gb": 2.42, "est_kv_gb": 0.92, "sparse_kv": true, "kv_save_gb": 0.81, "is_moe": true, "broken": false, "color": "#ea580c"}, {"model": "Muse-Glimmer-1.5-30B UD-Q5_K_M (llama.cpp, default)", "family": "Muse Glimmer 1.5", "raw_family": "Muse Glimmer 1.5", "quant": "UD-Q5_K_M", "engine": "llama.cpp", "index": 74.15, "ci_low": 67.9, "ci_high": 80.0, "deepswe": 69.9, "tb21": 78.4, "file_gb": 19.19, "min_vram": 23.2, "min_uni": 24.3, "experts_gb": 0.0, "rest_gb": 23.2, "kv_buf_gb": 5.11, "est_kv_gb": 3.61, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": false, "broken": false, "color": "#7c3aed"}, {"model": "Muse-Glimmer-1.5-30B NVFP4 (llama.cpp, default)", "family": "Muse Glimmer 1.5", "raw_family": "Muse Glimmer 1.5", "quant": "NVFP4", "engine": "llama.cpp", "index": 70.7, "ci_low": 64.2, "ci_high": 76.8, "deepswe": 66.4, "tb21": 75.0, "file_gb": 16.36, "min_vram": 20.0, "min_uni": 21.4, "experts_gb": 0.0, "rest_gb": 20.0, "kv_buf_gb": 5.04, "est_kv_gb": 3.54, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": false, "broken": false, "color": "#7c3aed"}, {"model": "Muse-Glimmer-1.5-30B UD-Q4_K_XL (llama.cpp, default)", "family": "Muse Glimmer 1.5", "raw_family": "Muse Glimmer 1.5", "quant": "UD-Q4_K_XL", "engine": "llama.cpp", "index": 70.15, "ci_low": 63.6, "ci_high": 76.3, "deepswe": 66.4, "tb21": 73.9, "file_gb": 15.69, "min_vram": 20.0, "min_uni": 20.8, "experts_gb": 0.0, "rest_gb": 20.0, "kv_buf_gb": 5.11, "est_kv_gb": 3.61, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": false, "broken": false, "color": "#7c3aed"}, {"model": "Muse-Glimmer-1.5-30B Uncensored Q4_K_M (llama.cpp, default)", "family": "Muse Glimmer 1.5", "raw_family": "Muse Glimmer 1.5", "quant": "Q4_K_M", "engine": "llama.cpp", "index": 70.05, "ci_low": 63.6, "ci_high": 76.2, "deepswe": 62.8, "tb21": 77.3, "file_gb": 16.94, "min_vram": 21.3, "min_uni": 22.0, "experts_gb": 0.0, "rest_gb": 21.3, "kv_buf_gb": 5.06, "est_kv_gb": 3.56, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": false, "broken": false, "color": "#7c3aed"}, {"model": "Muse-Glimmer-1.5-30B Uncensored Q8_0 (llama.cpp, default)", "family": "Muse Glimmer 1.5", "raw_family": "Muse Glimmer 1.5", "quant": "Q8_0", "engine": "llama.cpp", "index": 70.0, "ci_low": 63.4, "ci_high": 76.2, "deepswe": 67.3, "tb21": 72.7, "file_gb": 29.61, "min_vram": 33.3, "min_uni": 34.7, "experts_gb": 0.0, "rest_gb": 33.3, "kv_buf_gb": 5.09, "est_kv_gb": 3.59, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": false, "broken": false, "color": "#7c3aed"}, {"model": "Muse-Glimmer-1.5-30B Uncensored IQ3_S_RCO (llama.cpp, default)", "family": "Muse Glimmer 1.5", "raw_family": "Muse Glimmer 1.5", "quant": "IQ3_S_RCO", "engine": "llama.cpp", "index": 69.6, "ci_low": 63.2, "ci_high": 75.8, "deepswe": 61.9, "tb21": 77.3, "file_gb": 10.65, "min_vram": 15.3, "min_uni": 15.7, "experts_gb": 0.0, "rest_gb": 15.3, "kv_buf_gb": 5.05, "est_kv_gb": 3.55, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": false, "broken": false, "color": "#7c3aed"}, {"model": "Muse-Glimmer-1.5-30B Magnitude QAD IQ3_XXS (llama.cpp, default)", "family": "Muse Glimmer 1.5", "raw_family": "Muse Glimmer 1.5", "quant": "IQ3_XXS", "engine": "llama.cpp", "index": 69.0, "ci_low": 62.6, "ci_high": 75.2, "deepswe": 61.9, "tb21": 76.1, "file_gb": 11.29, "min_vram": 15.6, "min_uni": 16.4, "experts_gb": 0.0, "rest_gb": 15.6, "kv_buf_gb": 5.11, "est_kv_gb": 3.61, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": false, "broken": false, "color": "#7c3aed"}, {"model": "NemoChonk-Nano-95B-A7B UD-Q4_K_XL (llama.cpp, default)", "family": "NemoChonk-Nano-95B-A7B", "raw_family": "NemoChonk-Nano-95B-A7B", "quant": "UD-Q4_K_XL", "engine": "llama.cpp", "index": 66.0, "ci_low": 59.4, "ci_high": 72.4, "deepswe": 59.3, "tb21": 72.7, "file_gb": 53.38, "min_vram": 56.7, "min_uni": 57.6, "experts_gb": 47.92, "rest_gb": 8.78, "kv_buf_gb": 4.22, "est_kv_gb": 2.72, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": true, "broken": false, "color": "#dc2626"}, {"model": "NemoChonk-Nano-95B-A7B UD-Q8_K_XL (llama.cpp, default)", "family": "NemoChonk-Nano-95B-A7B", "raw_family": "NemoChonk-Nano-95B-A7B", "quant": "UD-Q8_K_XL", "engine": "llama.cpp", "index": 65.75, "ci_low": 59.4, "ci_high": 72.0, "deepswe": 53.1, "tb21": 78.4, "file_gb": 58.02, "min_vram": 60.6, "min_uni": 62.2, "experts_gb": 47.92, "rest_gb": 12.68, "kv_buf_gb": 4.18, "est_kv_gb": 2.68, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": true, "broken": false, "color": "#dc2626"}, {"model": "Qwen3.8-Flash-Next UD-Q4_K_XL (llama.cpp, default)", "family": "Qwen3.8-Flash-Next", "raw_family": "Qwen3.8-Flash-Next", "quant": "UD-Q4_K_XL", "engine": "llama.cpp", "index": 65.5, "ci_low": 59.1, "ci_high": 71.8, "deepswe": 54.9, "tb21": 76.1, "file_gb": 111.33, "min_vram": 90.8, "min_uni": 120.2, "experts_gb": 77.02, "rest_gb": 13.78, "kv_buf_gb": 8.87, "est_kv_gb": 7.37, "sparse_kv": true, "kv_save_gb": 6.45, "is_moe": true, "broken": false, "color": "#ec4899"}, {"model": "Qwen3.8-Flash-Next UD-Q2_K_XL (llama.cpp, default)", "family": "Qwen3.8-Flash-Next", "raw_family": "Qwen3.8-Flash-Next", "quant": "UD-Q2_K_XL", "engine": "llama.cpp", "index": 65.0, "ci_low": 58.4, "ci_high": 71.5, "deepswe": 58.4, "tb21": 71.6, "file_gb": 79.58, "min_vram": 59.3, "min_uni": 88.5, "experts_gb": 46.03, "rest_gb": 13.27, "kv_buf_gb": 8.92, "est_kv_gb": 7.42, "sparse_kv": true, "kv_save_gb": 6.49, "is_moe": true, "broken": false, "color": "#ec4899"}, {"model": "Muse-Glimmer-1.5-30B Uncensored IQ3_XXS (llama.cpp, default)", "family": "Muse Glimmer 1.5", "raw_family": "Muse Glimmer 1.5", "quant": "IQ3_XXS", "engine": "llama.cpp", "index": 65.0, "ci_low": 58.4, "ci_high": 71.5, "deepswe": 58.4, "tb21": 71.6, "file_gb": 11.14, "min_vram": 15.7, "min_uni": 16.2, "experts_gb": 0.0, "rest_gb": 15.7, "kv_buf_gb": 5.06, "est_kv_gb": 3.56, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": false, "broken": false, "color": "#7c3aed"}, {"model": "Muse-Glimmer-1.5-30B Magnitude QAD IQ2_XXS (llama.cpp, default)", "family": "Muse Glimmer 1.5", "raw_family": "Muse Glimmer 1.5", "quant": "IQ2_XXS", "engine": "llama.cpp", "index": 62.55, "ci_low": 55.8, "ci_high": 69.1, "deepswe": 55.8, "tb21": 69.3, "file_gb": 8.63, "min_vram": 13.0, "min_uni": 13.7, "experts_gb": 0.0, "rest_gb": 13.0, "kv_buf_gb": 5.07, "est_kv_gb": 3.57, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": false, "broken": false, "color": "#7c3aed"}, {"model": "Muse-Glimmer-1.5-30B Uncensored IQ2_XXS_RM (llama.cpp, default)", "family": "Muse Glimmer 1.5", "raw_family": "Muse Glimmer 1.5", "quant": "IQ2_XXS_RM", "engine": "llama.cpp", "index": 61.45, "ci_low": 54.8, "ci_high": 68.0, "deepswe": 51.3, "tb21": 71.6, "file_gb": 8.7, "min_vram": 13.3, "min_uni": 13.8, "experts_gb": 0.0, "rest_gb": 13.3, "kv_buf_gb": 5.1, "est_kv_gb": 3.6, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": false, "broken": false, "color": "#7c3aed"}, {"model": "Qwen4 Q8_0 (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Qwen4-35B-A3B", "quant": "Q8_0", "engine": "llama.cpp", "index": 60.9, "ci_low": 54.0, "ci_high": 67.6, "deepswe": 59.3, "tb21": 62.5, "file_gb": 59.99, "min_vram": 44.9, "min_uni": 67.2, "experts_gb": 35.08, "rest_gb": 9.82, "kv_buf_gb": 7.21, "est_kv_gb": 5.71, "sparse_kv": true, "kv_save_gb": 5.0, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen4 GSQ-RCO Q3_K_XL (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Qwen4-35B-A3B", "quant": "Q3_K_XL", "engine": "llama.cpp", "index": 60.55, "ci_low": 53.7, "ci_high": 67.3, "deepswe": 57.5, "tb21": 63.6, "file_gb": 59.73, "min_vram": 24.9, "min_uni": 66.9, "experts_gb": 15.25, "rest_gb": 9.65, "kv_buf_gb": 7.17, "est_kv_gb": 5.67, "sparse_kv": true, "kv_save_gb": 4.96, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen4 EXL3 4.04 bpw (TabbyAPI, default)", "family": "Qwen4-35B-A3B", "raw_family": "Qwen4-35B-A3B", "quant": "EXL3 4.04 bpw", "engine": "TabbyAPI", "index": 60.5, "ci_low": 53.7, "ci_high": 67.2, "deepswe": 54.0, "tb21": 67.0, "file_gb": 31.26, "min_vram": 25.5, "min_uni": 37.1, "experts_gb": 0.0, "rest_gb": 25.5, "kv_buf_gb": 5.84, "est_kv_gb": 4.34, "sparse_kv": true, "kv_save_gb": 3.8, "is_moe": false, "broken": false, "color": "#2563eb"}, {"model": "Qwen4 GSQ-RCO IQ3_XXS (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Qwen4-35B-A3B", "quant": "IQ3_XXS", "engine": "llama.cpp", "index": 60.1, "ci_low": 53.2, "ci_high": 66.9, "deepswe": 56.6, "tb21": 63.6, "file_gb": 56.5, "min_vram": 21.7, "min_uni": 63.7, "experts_gb": 12.56, "rest_gb": 9.14, "kv_buf_gb": 7.2, "est_kv_gb": 5.7, "sparse_kv": true, "kv_save_gb": 4.99, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen4 QUASAR Q4_K_XL (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Qwen4-35B-A3B", "quant": "Q4_K_XL", "engine": "llama.cpp", "index": 60.05, "ci_low": 53.3, "ci_high": 66.8, "deepswe": 53.1, "tb21": 67.0, "file_gb": 35.11, "min_vram": 30.4, "min_uni": 42.3, "experts_gb": 20.75, "rest_gb": 9.65, "kv_buf_gb": 7.19, "est_kv_gb": 5.69, "sparse_kv": true, "kv_save_gb": 4.98, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen4 Abliterated UD-Q2_K_XL (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Abliterated Qwen4", "quant": "UD-Q2_K_XL", "engine": "llama.cpp", "index": 60.0, "ci_low": 53.1, "ci_high": 66.7, "deepswe": 57.5, "tb21": 62.5, "file_gb": 27.68, "min_vram": 23.1, "min_uni": 34.9, "experts_gb": 13.72, "rest_gb": 9.38, "kv_buf_gb": 7.22, "est_kv_gb": 5.72, "sparse_kv": true, "kv_save_gb": 5.0, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen4 QUASAR Q8_0 (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Qwen4-35B-A3B", "quant": "Q8_0", "engine": "llama.cpp", "index": 59.7, "ci_low": 52.8, "ci_high": 66.5, "deepswe": 55.8, "tb21": 63.6, "file_gb": 60.37, "min_vram": 45.3, "min_uni": 67.6, "experts_gb": 35.08, "rest_gb": 10.22, "kv_buf_gb": 7.23, "est_kv_gb": 5.73, "sparse_kv": true, "kv_save_gb": 5.01, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen4 GSQ-RCO IQ3_S (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Qwen4-35B-A3B", "quant": "IQ3_S", "engine": "llama.cpp", "index": 59.05, "ci_low": 52.3, "ci_high": 65.8, "deepswe": 52.2, "tb21": 65.9, "file_gb": 57.57, "min_vram": 22.8, "min_uni": 64.8, "experts_gb": 13.57, "rest_gb": 9.23, "kv_buf_gb": 7.23, "est_kv_gb": 5.73, "sparse_kv": true, "kv_save_gb": 5.01, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen4 QUASAR Q4_K_M (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Qwen4-35B-A3B", "quant": "Q4_K_M", "engine": "llama.cpp", "index": 58.9, "ci_low": 52.2, "ci_high": 65.6, "deepswe": 49.6, "tb21": 68.2, "file_gb": 33.06, "min_vram": 28.3, "min_uni": 40.2, "experts_gb": 18.78, "rest_gb": 9.52, "kv_buf_gb": 7.14, "est_kv_gb": 5.64, "sparse_kv": true, "kv_save_gb": 4.94, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen4 Abliterated UD-Q4_K_XL (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Abliterated Qwen4", "quant": "UD-Q4_K_XL", "engine": "llama.cpp", "index": 58.8, "ci_low": 51.9, "ci_high": 65.6, "deepswe": 54.0, "tb21": 63.6, "file_gb": 36.24, "min_vram": 31.6, "min_uni": 43.4, "experts_gb": 21.94, "rest_gb": 9.66, "kv_buf_gb": 7.16, "est_kv_gb": 5.66, "sparse_kv": true, "kv_save_gb": 4.95, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen4 UD-Q4_K_XL (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Qwen4-35B-A3B", "quant": "UD-Q4_K_XL", "engine": "llama.cpp", "index": 58.7, "ci_low": 51.8, "ci_high": 65.5, "deepswe": 54.9, "tb21": 62.5, "file_gb": 36.24, "min_vram": 31.6, "min_uni": 43.4, "experts_gb": 21.94, "rest_gb": 9.66, "kv_buf_gb": 7.16, "est_kv_gb": 5.66, "sparse_kv": true, "kv_save_gb": 4.95, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen4 GSQ-RCO Q4_K_S (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Qwen4-35B-A3B", "quant": "Q4_K_S", "engine": "llama.cpp", "index": 58.6, "ci_low": 51.7, "ci_high": 65.4, "deepswe": 55.8, "tb21": 61.4, "file_gb": 61.88, "min_vram": 27.1, "min_uni": 69.1, "experts_gb": 17.4, "rest_gb": 9.7, "kv_buf_gb": 7.22, "est_kv_gb": 5.72, "sparse_kv": true, "kv_save_gb": 5.0, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen4 UD-Q2_K_XL (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Qwen4-35B-A3B", "quant": "UD-Q2_K_XL", "engine": "llama.cpp", "index": 58.3, "ci_low": 51.5, "ci_high": 65.1, "deepswe": 49.6, "tb21": 67.0, "file_gb": 27.68, "min_vram": 23.1, "min_uni": 34.9, "experts_gb": 13.72, "rest_gb": 9.38, "kv_buf_gb": 7.22, "est_kv_gb": 5.72, "sparse_kv": true, "kv_save_gb": 5.0, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen4 EXL3 2.61 bpw (TabbyAPI, default)", "family": "Qwen4-35B-A3B", "raw_family": "Qwen4-35B-A3B", "quant": "EXL3 2.61 bpw", "engine": "TabbyAPI", "index": 58.3, "ci_low": 51.3, "ci_high": 65.1, "deepswe": 57.5, "tb21": 59.1, "file_gb": 25.22, "min_vram": 19.5, "min_uni": 31.1, "experts_gb": 0.0, "rest_gb": 19.5, "kv_buf_gb": 5.88, "est_kv_gb": 4.38, "sparse_kv": true, "kv_save_gb": 3.83, "is_moe": false, "broken": false, "color": "#2563eb"}, {"model": "Qwen4 ThinkingCap Q4_K_M (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "ThinkingCap", "quant": "Q4_K_M", "engine": "llama.cpp", "index": 57.75, "ci_low": 51.0, "ci_high": 64.5, "deepswe": 49.6, "tb21": 65.9, "file_gb": 35.18, "min_vram": 30.5, "min_uni": 42.4, "experts_gb": 20.7, "rest_gb": 9.8, "kv_buf_gb": 7.22, "est_kv_gb": 5.72, "sparse_kv": true, "kv_save_gb": 5.0, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen4 GSQ-RCO Q2_K_XL (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Qwen4-35B-A3B", "quant": "Q2_K_XL", "engine": "llama.cpp", "index": 57.7, "ci_low": 50.8, "ci_high": 64.5, "deepswe": 54.0, "tb21": 61.4, "file_gb": 55.42, "min_vram": 20.6, "min_uni": 62.6, "experts_gb": 11.53, "rest_gb": 9.07, "kv_buf_gb": 7.18, "est_kv_gb": 5.68, "sparse_kv": true, "kv_save_gb": 4.97, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen4 GSQ-RCO Q3_K (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Qwen4-35B-A3B", "quant": "Q3_K", "engine": "llama.cpp", "index": 57.65, "ci_low": 51.0, "ci_high": 64.4, "deepswe": 46.0, "tb21": 69.3, "file_gb": 57.57, "min_vram": 22.8, "min_uni": 64.8, "experts_gb": 13.09, "rest_gb": 9.71, "kv_buf_gb": 7.23, "est_kv_gb": 5.73, "sparse_kv": true, "kv_save_gb": 5.01, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen4 ThinkingCap Q8_0 (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "ThinkingCap", "quant": "Q8_0", "engine": "llama.cpp", "index": 56.9, "ci_low": 50.0, "ci_high": 63.7, "deepswe": 51.3, "tb21": 62.5, "file_gb": 60.0, "min_vram": 44.9, "min_uni": 67.2, "experts_gb": 35.08, "rest_gb": 9.82, "kv_buf_gb": 7.2, "est_kv_gb": 5.7, "sparse_kv": true, "kv_save_gb": 4.99, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen4 QUASAR IQ3_S (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Qwen4-35B-A3B", "quant": "IQ3_S", "engine": "llama.cpp", "index": 56.8, "ci_low": 49.9, "ci_high": 63.6, "deepswe": 52.2, "tb21": 61.4, "file_gb": 28.11, "min_vram": 23.5, "min_uni": 35.3, "experts_gb": 14.2, "rest_gb": 9.3, "kv_buf_gb": 7.19, "est_kv_gb": 5.69, "sparse_kv": true, "kv_save_gb": 4.98, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen4 pi-adapted Q8_0 (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Qwen4 pi-adapted", "quant": "Q8_0", "engine": "llama.cpp", "index": 56.35, "ci_low": 49.4, "ci_high": 63.2, "deepswe": 51.3, "tb21": 61.4, "file_gb": 59.98, "min_vram": 44.9, "min_uni": 67.2, "experts_gb": 35.08, "rest_gb": 9.82, "kv_buf_gb": 7.22, "est_kv_gb": 5.72, "sparse_kv": true, "kv_save_gb": 5.01, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen3.8-Flash-Next UD-IQ1_S (llama.cpp, default)", "family": "Qwen3.8-Flash-Next", "raw_family": "Qwen3.8-Flash-Next", "quant": "UD-IQ1_S", "engine": "llama.cpp", "index": 56.3, "ci_low": 49.5, "ci_high": 63.1, "deepswe": 47.8, "tb21": 64.8, "file_gb": 66.38, "min_vram": 46.1, "min_uni": 75.3, "experts_gb": 33.4, "rest_gb": 12.7, "kv_buf_gb": 8.92, "est_kv_gb": 7.42, "sparse_kv": true, "kv_save_gb": 6.49, "is_moe": true, "broken": false, "color": "#ec4899"}, {"model": "Qwen4 Swift Q4_K_XL (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Swift", "quant": "Q4_K_XL", "engine": "llama.cpp", "index": 55.2, "ci_low": 48.5, "ci_high": 62.0, "deepswe": 43.4, "tb21": 67.0, "file_gb": 36.24, "min_vram": 31.6, "min_uni": 43.4, "experts_gb": 21.94, "rest_gb": 9.66, "kv_buf_gb": 7.16, "est_kv_gb": 5.66, "sparse_kv": true, "kv_save_gb": 4.95, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen4 GSQ-RCO IQ2_S (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Qwen4-35B-A3B", "quant": "IQ2_S", "engine": "llama.cpp", "index": 51.15, "ci_low": 44.2, "ci_high": 58.2, "deepswe": 47.8, "tb21": 54.5, "file_gb": 54.35, "min_vram": 19.6, "min_uni": 61.5, "experts_gb": 10.53, "rest_gb": 9.07, "kv_buf_gb": 7.15, "est_kv_gb": 5.65, "sparse_kv": true, "kv_save_gb": 4.94, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen4 Unbound Q4_K_M (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Unbound", "quant": "Q4_K_M", "engine": "llama.cpp", "index": 50.85, "ci_low": 44.2, "ci_high": 57.8, "deepswe": 38.1, "tb21": 63.6, "file_gb": 37.31, "min_vram": 29.9, "min_uni": 44.5, "experts_gb": 20.09, "rest_gb": 9.81, "kv_buf_gb": 7.19, "est_kv_gb": 5.69, "sparse_kv": true, "kv_save_gb": 4.98, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen4 GSQ-RCO Q3_K_XXS (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Qwen4-35B-A3B", "quant": "Q3_K_XXS", "engine": "llama.cpp", "index": 48.7, "ci_low": 41.8, "ci_high": 55.7, "deepswe": 45.1, "tb21": 52.3, "file_gb": 55.42, "min_vram": 20.6, "min_uni": 62.6, "experts_gb": 11.0, "rest_gb": 9.6, "kv_buf_gb": 7.18, "est_kv_gb": 5.68, "sparse_kv": true, "kv_save_gb": 4.97, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen3.8-27B super-adapter Q8_0 (llama.cpp, default)", "family": "Qwen3.8-27B", "raw_family": "Qwen3.8-27B", "quant": "Q8_0", "engine": "llama.cpp", "index": 48.31, "ci_low": 41.5, "ci_high": 55.3, "deepswe": 39.8, "tb21": 56.8, "file_gb": 29.05, "min_vram": 47.6, "min_uni": 48.9, "experts_gb": 0.0, "rest_gb": 47.6, "kv_buf_gb": 19.85, "est_kv_gb": 18.35, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": false, "broken": false, "color": "#16a34a"}, {"model": "Inkling 2 Mini UD-Q4_K_XL (llama.cpp, default)", "family": "Inkling 2 Mini", "raw_family": "Inkling 2 Mini", "quant": "UD-Q4_K_XL", "engine": "llama.cpp", "index": 45.6, "ci_low": 38.8, "ci_high": 52.7, "deepswe": 38.9, "tb21": 52.3, "file_gb": 17.63, "min_vram": 23.0, "min_uni": 23.5, "experts_gb": 15.8, "rest_gb": 7.2, "kv_buf_gb": 5.87, "est_kv_gb": 4.37, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": true, "broken": false, "color": "#0d9488"}, {"model": "Qwen4 QUASAR IQ2_S (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Qwen4-35B-A3B", "quant": "IQ2_S", "engine": "llama.cpp", "index": 45.05, "ci_low": 38.5, "ci_high": 52.0, "deepswe": 31.0, "tb21": 59.1, "file_gb": 24.9, "min_vram": 20.3, "min_uni": 32.1, "experts_gb": 11.1, "rest_gb": 9.2, "kv_buf_gb": 7.2, "est_kv_gb": 5.7, "sparse_kv": true, "kv_save_gb": 4.99, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Muse-Glimmer-1.5-30B Uncensored GSQ-RCO IQ2_XXS_S (llama.cpp, default)", "family": "Muse Glimmer 1.5", "raw_family": "Muse Glimmer 1.5", "quant": "GSQ-RCO IQ2_XXS_S", "engine": "llama.cpp", "index": 44.4, "ci_low": 37.7, "ci_high": 51.4, "deepswe": 35.4, "tb21": 53.4, "file_gb": 7.95, "min_vram": 12.6, "min_uni": 13.0, "experts_gb": 0.0, "rest_gb": 12.6, "kv_buf_gb": 5.05, "est_kv_gb": 3.55, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": false, "broken": false, "color": "#7c3aed"}, {"model": "Inkling 2 Mini UD-Q8_K_XL (llama.cpp, default)", "family": "Inkling 2 Mini", "raw_family": "Inkling 2 Mini", "quant": "UD-Q8_K_XL", "engine": "llama.cpp", "index": 44.0, "ci_low": 37.1, "ci_high": 51.0, "deepswe": 42.5, "tb21": 45.5, "file_gb": 22.87, "min_vram": 27.8, "min_uni": 28.8, "experts_gb": 19.62, "rest_gb": 8.18, "kv_buf_gb": 5.93, "est_kv_gb": 4.43, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": true, "broken": false, "color": "#0d9488"}, {"model": "Qwen4 QUASAR Q2_K_XL (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Qwen4-35B-A3B", "quant": "Q2_K_XL", "engine": "llama.cpp", "index": 43.5, "ci_low": 36.9, "ci_high": 50.5, "deepswe": 33.6, "tb21": 53.4, "file_gb": 25.52, "min_vram": 20.9, "min_uni": 32.7, "experts_gb": 11.68, "rest_gb": 9.22, "kv_buf_gb": 7.18, "est_kv_gb": 5.68, "sparse_kv": true, "kv_save_gb": 4.97, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Qwen3.8-27B super-adapter Q4_K_M (llama.cpp, default)", "family": "Qwen3.8-27B", "raw_family": "Qwen3.8-27B", "quant": "Q4_K_M", "engine": "llama.cpp", "index": 43.45, "ci_low": 36.9, "ci_high": 50.4, "deepswe": 30.1, "tb21": 56.8, "file_gb": 17.01, "min_vram": 36.2, "min_uni": 36.9, "experts_gb": 0.0, "rest_gb": 36.2, "kv_buf_gb": 19.89, "est_kv_gb": 18.39, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": false, "broken": false, "color": "#16a34a"}, {"model": "Qwen4 UD-IQ1_S (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Qwen4-35B-A3B", "quant": "UD-IQ1_S", "engine": "llama.cpp", "index": 39.05, "ci_low": 32.5, "ci_high": 46.0, "deepswe": 29.2, "tb21": 48.9, "file_gb": 21.27, "min_vram": 16.7, "min_uni": 28.5, "experts_gb": 7.85, "rest_gb": 8.85, "kv_buf_gb": 7.23, "est_kv_gb": 5.73, "sparse_kv": true, "kv_save_gb": 5.01, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Inkling 2 Mini UD-Q2_K_XL (llama.cpp, default)", "family": "Inkling 2 Mini", "raw_family": "Inkling 2 Mini", "quant": "UD-Q2_K_XL", "engine": "llama.cpp", "index": 37.3, "ci_low": 30.9, "ci_high": 44.2, "deepswe": 25.7, "tb21": 48.9, "file_gb": 9.14, "min_vram": 14.8, "min_uni": 15.0, "experts_gb": 7.89, "rest_gb": 6.91, "kv_buf_gb": 5.86, "est_kv_gb": 4.36, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": true, "broken": false, "color": "#0d9488"}, {"model": "Flint v1.1 UD-Q4_K_XL (llama.cpp, default)", "family": "Flint v1.1", "raw_family": "Flint v1.1", "quant": "UD-Q4_K_XL", "engine": "llama.cpp", "index": 36.05, "ci_low": 29.8, "ci_high": 42.9, "deepswe": 22.1, "tb21": 50.0, "file_gb": 25.11, "min_vram": 33.9, "min_uni": 34.2, "experts_gb": 22.97, "rest_gb": 10.93, "kv_buf_gb": 9.09, "est_kv_gb": 7.59, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": true, "broken": false, "color": "#eab308"}, {"model": "Inkling 2 Mini UD-IQ1_S (llama.cpp, default)", "family": "Inkling 2 Mini", "raw_family": "Inkling 2 Mini", "quant": "UD-IQ1_S", "engine": "llama.cpp", "index": 34.45, "ci_low": 28.2, "ci_high": 41.3, "deepswe": 21.2, "tb21": 47.7, "file_gb": 7.76, "min_vram": 13.4, "min_uni": 13.7, "experts_gb": 6.53, "rest_gb": 6.87, "kv_buf_gb": 5.94, "est_kv_gb": 4.44, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": true, "broken": false, "color": "#0d9488"}, {"model": "Qwen4 QUASAR IQ1_S (llama.cpp, default)", "family": "Qwen4-35B-A3B", "raw_family": "Qwen4-35B-A3B", "quant": "IQ1_S", "engine": "llama.cpp", "index": 32.85, "ci_low": 26.5, "ci_high": 39.7, "deepswe": 24.8, "tb21": 40.9, "file_gb": 21.26, "min_vram": 16.6, "min_uni": 28.5, "experts_gb": 7.59, "rest_gb": 9.01, "kv_buf_gb": 7.24, "est_kv_gb": 5.74, "sparse_kv": true, "kv_save_gb": 5.02, "is_moe": true, "broken": false, "color": "#2563eb"}, {"model": "Flint v1.1 Q8_0 (llama.cpp, default)", "family": "Flint v1.1", "raw_family": "Flint v1.1", "quant": "Q8_0", "engine": "llama.cpp", "index": 30.1, "ci_low": 24.1, "ci_high": 36.7, "deepswe": 15.9, "tb21": 44.3, "file_gb": 42.35, "min_vram": 51.1, "min_uni": 51.5, "experts_gb": 40.21, "rest_gb": 10.89, "kv_buf_gb": 9.15, "est_kv_gb": 7.65, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": true, "broken": false, "color": "#eab308"}, {"model": "Flint v1.1 UD-Q2_K_XL (llama.cpp, default)", "family": "Flint v1.1", "raw_family": "Flint v1.1", "quant": "UD-Q2_K_XL", "engine": "llama.cpp", "index": 29.5, "ci_low": 23.7, "ci_high": 35.9, "deepswe": 12.4, "tb21": 46.6, "file_gb": 13.61, "min_vram": 22.5, "min_uni": 22.7, "experts_gb": 12.22, "rest_gb": 10.28, "kv_buf_gb": 9.09, "est_kv_gb": 7.59, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": true, "broken": false, "color": "#eab308"}, {"model": "Flint v1.1 UD-IQ1_M (llama.cpp, default)", "family": "Flint v1.1", "raw_family": "Flint v1.1", "quant": "UD-IQ1_M", "engine": "llama.cpp", "index": 26.75, "ci_low": 21.0, "ci_high": 33.2, "deepswe": 11.5, "tb21": 42.0, "file_gb": 11.4, "min_vram": 20.4, "min_uni": 20.5, "experts_gb": 10.08, "rest_gb": 10.32, "kv_buf_gb": 9.1, "est_kv_gb": 7.6, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": true, "broken": false, "color": "#eab308"}, {"model": "LFM3-1.7B Q8_0 (llama.cpp, default)", "family": "LFM3-1.7B", "raw_family": "LFM3-1.7B", "quant": "Q8_0", "engine": "llama.cpp", "index": 5.7, "ci_low": 2.3, "ci_high": 9.4, "deepswe": 0.0, "tb21": 11.4, "file_gb": 1.85, "min_vram": 9.6, "min_uni": 9.9, "experts_gb": 0.0, "rest_gb": 9.6, "kv_buf_gb": 8.05, "est_kv_gb": 6.55, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": false, "broken": false, "color": "#3b82f6"}, {"model": "Muse-Glimmer-1.5-30B Uncensored IQ2_XXS (llama.cpp, default)", "family": "Muse Glimmer 1.5", "raw_family": "Muse Glimmer 1.5", "quant": "IQ2_XXS", "engine": "llama.cpp", "index": 5.1, "ci_low": 1.9, "ci_high": 8.7, "deepswe": 0.0, "tb21": 10.2, "file_gb": 7.96, "min_vram": 12.6, "min_uni": 13.0, "experts_gb": 0.0, "rest_gb": 12.6, "kv_buf_gb": 5.04, "est_kv_gb": 3.54, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": false, "broken": true, "color": "#7c3aed"}, {"model": "LFM3-1.7B BF16 (llama.cpp, default)", "family": "LFM3-1.7B", "raw_family": "LFM3-1.7B", "quant": "BF16", "engine": "llama.cpp", "index": 4.55, "ci_low": 1.5, "ci_high": 8.0, "deepswe": 0.0, "tb21": 9.1, "file_gb": 3.47, "min_vram": 11.2, "min_uni": 11.7, "experts_gb": 0.0, "rest_gb": 11.2, "kv_buf_gb": 8.23, "est_kv_gb": 6.73, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": false, "broken": false, "color": "#3b82f6"}, {"model": "LFM3-1.7B QAD-Q4_0 (llama.cpp, default)", "family": "LFM3-1.7B", "raw_family": "LFM3-1.7B", "quant": "QAD-Q4_0", "engine": "llama.cpp", "index": 4.0, "ci_low": 1.1, "ci_high": 7.3, "deepswe": 0.0, "tb21": 8.0, "file_gb": 1.05, "min_vram": 8.8, "min_uni": 9.0, "experts_gb": 0.0, "rest_gb": 8.8, "kv_buf_gb": 7.95, "est_kv_gb": 6.45, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": false, "broken": false, "color": "#3b82f6"}, {"model": "LFM3-1.7B NVFP4 (llama.cpp, default)", "family": "LFM3-1.7B", "raw_family": "LFM3-1.7B", "quant": "NVFP4", "engine": "llama.cpp", "index": 3.4, "ci_low": 0.7, "ci_high": 6.6, "deepswe": 0.0, "tb21": 6.8, "file_gb": 1.28, "min_vram": 9.0, "min_uni": 9.3, "experts_gb": 0.0, "rest_gb": 9.0, "kv_buf_gb": 8.02, "est_kv_gb": 6.52, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": false, "broken": false, "color": "#3b82f6"}, {"model": "LFM3-1.7B Q4_K_M (llama.cpp, default)", "family": "LFM3-1.7B", "raw_family": "LFM3-1.7B", "quant": "Q4_K_M", "engine": "llama.cpp", "index": 2.25, "ci_low": 0.0, "ci_high": 5.0, "deepswe": 0.0, "tb21": 4.5, "file_gb": 1.1, "min_vram": 8.9, "min_uni": 9.1, "experts_gb": 0.0, "rest_gb": 8.9, "kv_buf_gb": 8.0, "est_kv_gb": 6.5, "sparse_kv": false, "kv_save_gb": 0.0, "is_moe": false, "broken": false, "color": "#3b82f6"}], "famOrder": ["Qwen4-35B-A3B", "DeepSeek-V4.1-Flash", "Inkling 2 Mini", "Flint v1.1", "Qwen3.8-Flash-Next", "Qwen3.8-27B", "Muse Glimmer 1.5", "NemoChonk-Nano-95B-A7B", "LFM3-1.7B"], "famColors": {"Qwen4-35B-A3B": "#2563eb", "DeepSeek-V4.1-Flash": "#ea580c", "Inkling 2 Mini": "#0d9488", "Flint v1.1": "#eab308", "Qwen3.8-Flash-Next": "#ec4899", "Qwen3.8-27B": "#16a34a", "Muse Glimmer 1.5": "#7c3aed", "NemoChonk-Nano-95B-A7B": "#dc2626", "LFM3-1.7B": "#3b82f6"}};
+const ITEMS = DATA.items;
+const FAM_ORDER = DATA.famOrder;
+const FAM_COLORS = DATA.famColors;
+
+// SVG layout matching official clean style
+const W = 1400, H = 660;
+const M = { top: 28, right: 32, bottom: 58, left: 66 };
+const PW = W - M.left - M.right;
+const PH = H - M.top - M.bottom;
+
+const X_MIN = 2.0, X_MAX = 280.0;
+const Y_MIN = 0, Y_MAX = 90;
+const X_TICKS = [2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256];
+const Y_TICKS = [0, 20, 40, 60, 80];
+
+const sx = (v) => M.left + (Math.log(v) - Math.log(X_MIN)) / (Math.log(X_MAX) - Math.log(X_MIN)) * PW;
+const sy = (v) => M.top + (1 - (v - Y_MIN) / (Y_MAX - Y_MIN)) * PH;
+
+let expertPct = 25;
+let visibleFams = new Set(FAM_ORDER);
+let showMoreLabels = false;
+
+const svg = document.getElementById("chart");
+const tooltip = document.getElementById("tooltip");
+const slider = document.getElementById("pctSlider");
+const pctVal = document.getElementById("pctVal");
+const legendEl = document.getElementById("legend");
+const toggleAll = document.getElementById("toggleAllLabels");
+
+function el(tag, attrs = {}, parent = null) {
+  const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (parent) parent.appendChild(n);
+  return n;
+}
+
+function buildLegend() {
+  legendEl.innerHTML = "";
+  for (const fam of FAM_ORDER) {
+    const count = ITEMS.filter(d => d.family === fam).length;
+    if (!count) continue;
+    const pill = document.createElement("div");
+    pill.className = "pill" + (visibleFams.has(fam) ? "" : " inactive");
+    pill.innerHTML = `<span class="dot" style="background:${FAM_COLORS[fam]}"></span><span>${fam} (${count})</span>`;
+    pill.title = "单击切换显示；双击单独查看该家族";
+    pill.addEventListener("click", () => {
+      if (visibleFams.has(fam)) {
+        if (visibleFams.size === 1) {
+          visibleFams = new Set(FAM_ORDER);
+        } else {
+          visibleFams.delete(fam);
+        }
+      } else {
+        visibleFams.add(fam);
+      }
+      buildLegend();
+      render();
+    });
+    pill.addEventListener("dblclick", (e) => {
+      e.preventDefault();
+      visibleFams = new Set([fam]);
+      buildLegend();
+      render();
+    });
+    legendEl.appendChild(pill);
+  }
+  const hint = document.createElement("span");
+  hint.className = "legend-hint";
+  hint.textContent = "单击图例开关 · 双击单独看该家族";
+  legendEl.appendChild(hint);
+}
+
+function effVram(d, pct) {
+  const p = pct / 100.0;
+  const kvSave = pct === 100 ? 0.0 : (d.kv_save_gb || 0.0);
+  return Math.max(2.2, d.min_vram - (1.0 - p) * d.experts_gb - kvSave);
+}
+
+function paretoFrontier(list) {
+  const sorted = [...list].sort((a, b) => a._x - b._x || b.index - a.index);
+  const front = [];
+  let best = -Infinity;
+  for (const d of sorted) {
+    if (d.index > best) {
+      front.push(d);
+      best = d.index;
+    }
+  }
+  return front;
+}
+
+function familyHullLine(list) {
+  // Connect each family's Pareto-like upper curve sorted by x
+  const sorted = [...list].filter(d => !d.broken).sort((a, b) => a._x - b._x || b.index - a.index);
+  if (sorted.length < 2) return [];
+  const front = [];
+  let best = -Infinity;
+  for (const d of sorted) {
+    if (d.index > best) {
+      front.push(d);
+      best = d.index;
+    }
+  }
+  return front;
+}
+
+function shortModelName(d) {
+  return d.model
+    .replace(" (llama.cpp, default)", "")
+    .replace("Uncensored ", "Unc. ")
+    .replace("Magnitude QAD ", "MagQAD ")
+    .replace("super-adapter ", "super ")
+    .replace("Muse-Glimmer-1.5-30B", "Muse-Glimmer-1.5-30B");
+}
+
+function pickLabels(pts, frontSet) {
+  const candidates = new Set();
+  // Always label Pareto frontier points
+  for (const d of frontSet) candidates.add(d);
+
+  // Also label representative points per family (best score + lowest VRAM)
+  for (const fam of FAM_ORDER) {
+    const sub = pts.filter(d => d.family === fam && !d.broken);
+    if (!sub.length) continue;
+    const bestScore = [...sub].sort((a, b) => b.index - a.index)[0];
+    const minX = [...sub].sort((a, b) => a._x - b._x)[0];
+    candidates.add(bestScore);
+    if (showMoreLabels) candidates.add(minX);
+  }
+  // Broken quant label
+  for (const d of pts) {
+    if (d.broken) candidates.add(d);
+  }
+  if (showMoreLabels) {
+    // Include one extra Qwen4 representative (Q3_K_XL / Q8_0 / Q4_K_XL)
+    for (const d of pts) {
+      if (d.model.includes("Qwen4 GSQ-RCO Q3_K_XL") || d.model.includes("Qwen4 Q8_0") || d.model.includes("Qwen4 Abliterated UD-Q4_K_XL") || d.model.includes("NemoChonk-Nano-95B-A7B UD-Q4_K_XL") || d.model.includes("Qwen3.8-Flash-Next UD-Q2_K_XL")) {
+        candidates.add(d);
+      }
+    }
+  } else {
+    // Keep chart readable: also highlight Qwen4 GSQ-RCO Q3_K_XL & NemoChonk & Flash-Next
+    for (const d of pts) {
+      if (d.model.includes("Qwen4 GSQ-RCO Q3_K_XL") || d.model.includes("NemoChonk-Nano-95B-A7B UD-Q4_K_XL")) {
+        candidates.add(d);
+      }
+    }
+  }
+  return [...candidates];
+}
+
+function placeLabels(labelPts, allPts) {
+  // Fast greedy non-overlapping label placer (left/right/above/below candidates)
+  const occupied = allPts.map(d => ({
+    x1: sx(d._x) - 7, y1: sy(d.index) - 7,
+    x2: sx(d._x) + 7, y2: sy(d.index) + 7
+  }));
+
+  function overlaps(b) {
+    if (b.x1 < M.left + 2 || b.x2 > W - M.right - 2 || b.y1 < M.top + 2 || b.y2 > H - M.bottom - 2) return true;
+    for (const o of occupied) {
+      if (b.x1 < o.x2 && b.x2 > o.x1 && b.y1 < o.y2 && b.y2 > o.y1) return true;
+    }
+    return false;
+  }
+
+  // Sort high-priority first (broken, Dense top, frontier)
+  const ordered = [...labelPts].sort((a, b) => (b._isFrontier ? 1 : 0) - (a._isFrontier ? 1 : 0) || b.index - a.index);
+  const placed = [];
+
+  for (const d of ordered) {
+    const px = sx(d._x), py = sy(d.index);
+    const text = d.broken
+      ? `${shortModelName(d)} – broken quant`
+      : `${shortModelName(d)} (${d._x.toFixed(1)}G)`;
+    const w = Math.max(85, text.length * 6.45);
+    const h = 15;
+
+    const dirs = [
+      { dx: -10, dy: 4, anchor: "end",   bx: px - 10 - w, by: py - 10 },
+      { dx: 10,  dy: 4, anchor: "start", bx: px + 10,     by: py - 10 },
+      { dx: 0,   dy: -12, anchor: "middle", bx: px - w/2, by: py - 24 },
+      { dx: 0,   dy: 20, anchor: "middle",  bx: px - w/2, by: py + 8 },
+      { dx: -14, dy: -10, anchor: "end",   bx: px - 14 - w, by: py - 24 },
+      { dx: 14,  dy: -10, anchor: "start", bx: px + 14,     by: py - 24 },
+      { dx: -14, dy: 18, anchor: "end",    bx: px - 14 - w, by: py + 4 },
+      { dx: 14,  dy: 18, anchor: "start",  bx: px + 14,     by: py + 4 },
+      { dx: -18, dy: -26, anchor: "end",   bx: px - 18 - w, by: py - 40 },
+      { dx: 18,  dy: -26, anchor: "start", bx: px + 18,     by: py - 40 },
+      { dx: -18, dy: 34, anchor: "end",    bx: px - 18 - w, by: py + 20 },
+      { dx: 18,  dy: 34, anchor: "start",  bx: px + 18,     by: py + 20 },
+    ];
+
+    let chosen = null;
+    for (const dir of dirs) {
+      const box = { x1: dir.bx - 2, y1: dir.by - 1, x2: dir.bx + w + 2, y2: dir.by + h + 1 };
+      if (!overlaps(box)) {
+        chosen = { ...dir, box, text };
+        break;
+      }
+    }
+    if (chosen) {
+      occupied.push(chosen.box);
+      placed.push({ d, px, py, ...chosen });
+    }
+  }
+  return placed;
+}
+
+function showTooltip(evt, d) {
+  const hotExp = (expertPct / 100) * d.experts_gb;
+  const coldRam = (1 - expertPct / 100) * d.experts_gb;
+  const totalBar = d.rest_gb + hotExp + coldRam || 1;
+  const wRest = (d.rest_gb / totalBar) * 100;
+  const wHot = (hotExp / totalBar) * 100;
+  const wRam = (coldRam / totalBar) * 100;
+
+  const badges = [];
+  if (d._isFrontier) badges.push(`<span class="tt-badge frontier">帕累托前沿</span>`);
+  badges.push(d.is_moe
+    ? `<span class="tt-badge moe">MoE · 专家 ${d.experts_gb.toFixed(1)}G</span>`
+    : `<span class="tt-badge dense">Dense 稠密</span>`);
+  if (d.broken) badges.push(`<span class="tt-badge broken">broken quant</span>`);
+
+  const ci = (d.ci_low != null && d.ci_high != null) ? ` (${d.ci_low.toFixed(1)}–${d.ci_high.toFixed(1)})` : "";
+
+  tooltip.innerHTML = `
+    <div class="tt-title">${d.model}</div>
+    <div class="tt-meta">${badges.join("")}</div>
+    <div class="tt-grid">
+      <div class="tt-k">综合指数 (v0.1)</div><div class="tt-v">${d.index.toFixed(1)}${ci}</div>
+      <div class="tt-k">DeepSWE / TB 2.1</div><div class="tt-v">${d.deepswe != null ? d.deepswe.toFixed(1) : "—"} / ${d.tb21 != null ? d.tb21.toFixed(1) : "—"}</div>
+      <div class="tt-k">实战显存 (${expertPct}% 专家)</div><div class="tt-v" style="color:#38bdf8">${d._x.toFixed(1)} GB</div>
+      <div class="tt-k">官方显存 (100% 专家)</div><div class="tt-v">${d.min_vram.toFixed(1)} GB</div>
+      <div class="tt-k">非专家+KV+缓冲 (常驻显存)</div><div class="tt-v">${d.rest_gb.toFixed(1)} GB</div>
+      <div class="tt-k">其中 256K KV+缓冲</div><div class="tt-v">${d.kv_buf_gb.toFixed(1)} GB (≈KV ${d.est_kv_gb.toFixed(1)}G)</div>
+      <div class="tt-k">冷专家 (驻留系统 RAM)</div><div class="tt-v" style="color:#fbbf24">${coldRam.toFixed(1)} GB</div>
+    </div>
+    <div class="tt-bar-label">显存 / 内存组成（总计 ${totalBar.toFixed(1)} GB，不含外部 PLE/Engram 表）</div>
+    <div class="tt-bar">
+      <div class="seg-rest" style="width:${wRest}%"></div>
+      <div class="seg-hot" style="width:${wHot}%"></div>
+      <div class="seg-ram" style="width:${wRam}%"></div>
+    </div>
+    <div class="tt-bar-legend">
+      <span>■ 固定 ${d.rest_gb.toFixed(1)}G</span>
+      <span style="color:#38bdf8">■ 热专家 ${hotExp.toFixed(1)}G</span>
+      <span style="color:#fbbf24">■ RAM ${coldRam.toFixed(1)}G</span>
+    </div>
+  `;
+  tooltip.classList.add("show");
+  moveTooltip(evt);
+}
+
+function moveTooltip(evt) {
+  const pad = 16;
+  const tw = 310, th = tooltip.offsetHeight || 240;
+  let x = evt.clientX + pad;
+  let y = evt.clientY - th / 2;
+  if (x + tw > window.innerWidth - 12) x = evt.clientX - tw - pad;
+  if (y < 12) y = 12;
+  if (y + th > window.innerHeight - 12) y = window.innerHeight - th - 12;
+  tooltip.style.left = x + "px";
+  tooltip.style.top = y + "px";
+}
+
+function hideTooltip() {
+  tooltip.classList.remove("show");
+}
+
+function render() {
+  svg.innerHTML = "";
+
+  // Compute current x for visible items
+  const active = ITEMS.filter(d => visibleFams.has(d.family)).map(d => ({
+    ...d,
+    _x: effVram(d, expertPct),
+    _isFrontier: false,
+  }));
+
+  const front = paretoFrontier(active.filter(d => !d.broken));
+  const frontSet = new Set(front);
+  for (const d of front) d._isFrontier = true;
+
+  // Sweet-spot shaded zone (<= 24 GB VRAM, score >= 45) matching official HF chart
+  const swX1 = sx(X_MIN), swX2 = sx(24);
+  const swY1 = sy(90), swY2 = sy(45);
+  el("rect", {
+    x: swX1, y: swY1, width: swX2 - swX1, height: swY2 - swY1,
+    fill: "rgba(16, 185, 129, 0.085)"
+  }, svg);
+
+  // Subtle gray zone right of 24 GB (matching official chart feel)
+  el("rect", {
+    x: swX2, y: sy(90), width: sx(X_MAX) - swX2, height: sy(0) - sy(90),
+    fill: "rgba(148, 163, 184, 0.035)"
+  }, svg);
+
+  // Sweet spot badge
+  const swTxt = el("text", {
+    x: swX1 + 12, y: swY1 + 20,
+    fill: "#059669", "font-size": 11.5, "font-weight": 600, opacity: 0.85
+  }, svg);
+  swTxt.textContent = "≤ 24 GB 单卡消费级甜点区 · 智能度 ≥ 45";
+
+  // Grid lines & axes
+  for (const tx of X_TICKS) {
+    const x = sx(tx);
+    el("line", { x1: x, y1: M.top, x2: x, y2: H - M.bottom, stroke: "#eef2f6", "stroke-width": 1 }, svg);
+    const t = el("text", {
+      x, y: H - M.bottom + 20,
+      "text-anchor": "middle", fill: "#64748b", "font-size": 12
+    }, svg);
+    t.textContent = tx + " GB";
+  }
+  for (const ty of Y_TICKS) {
+    const y = sy(ty);
+    el("line", { x1: M.left, y1: y, x2: W - M.right, y2: y, stroke: "#eef2f6", "stroke-width": 1 }, svg);
+    const t = el("text", {
+      x: M.left - 12, y: y + 4,
+      "text-anchor": "end", fill: "#64748b", "font-size": 12
+    }, svg);
+    t.textContent = ty;
+  }
+
+  // Border frame
+  el("rect", {
+    x: M.left, y: M.top, width: PW, height: PH,
+    fill: "none", stroke: "#cbd5e1", "stroke-width": 1
+  }, svg);
+
+  // Axis labels
+  const xLabel = el("text", {
+    x: M.left + PW / 2, y: H - 14,
+    "text-anchor": "middle", fill: "#334155", "font-size": 13, "font-weight": 600
+  }, svg);
+  xLabel.textContent = expertPct === 100
+    ? "Minimum VRAM（GB，对数坐标 · 官方 100% 权重进显存）"
+    : `实战最低可用显存（GB，对数坐标 · MoE 留 ${expertPct}% 热专家，其余放 RAM）`;
+
+  const yLabel = el("text", {
+    x: 18, y: M.top + PH / 2,
+    "text-anchor": "middle", fill: "#334155", "font-size": 13, "font-weight": 600,
+    transform: `rotate(-90 18 ${M.top + PH / 2})`
+  }, svg);
+  yLabel.textContent = "Intelligence index v0.1 (preview)";
+
+  // Per-family connecting lines (like official HF chart)
+  for (const fam of FAM_ORDER) {
+    if (!visibleFams.has(fam)) continue;
+    const sub = active.filter(d => d.family === fam);
+    const curve = familyHullLine(sub);
+    if (curve.length >= 2) {
+      const dStr = curve.map((p, i) => `${i === 0 ? "M" : "L"} ${sx(p._x).toFixed(1)} ${sy(p.index).toFixed(1)}`).join(" ");
+      el("path", {
+        d: dStr, fill: "none", stroke: FAM_COLORS[fam],
+        "stroke-width": 2, opacity: 0.48
+      }, svg);
+    }
+  }
+
+  // Dotted Pareto frontier line (black dotted matching official HF chart!)
+  if (front.length >= 2) {
+    const dStr = front.map((p, i) => `${i === 0 ? "M" : "L"} ${sx(p._x).toFixed(1)} ${sy(p.index).toFixed(1)}`).join(" ");
+    el("path", {
+      d: dStr, fill: "none", stroke: "#0f172a",
+      "stroke-width": 1.9, "stroke-dasharray": "3,4", opacity: 0.85
+    }, svg);
+  }
+
+  // Faint shift tails when expertPct < 100 (showing movement from official 100% position)
+  if (expertPct < 100) {
+    for (const d of front) {
+      if (!d.is_moe) continue;
+      el("line", {
+        x1: sx(d.min_vram), y1: sy(d.index),
+        x2: sx(d._x), y2: sy(d.index),
+        stroke: d.color, "stroke-width": 1.1, "stroke-dasharray": "2,3", opacity: 0.28
+      }, svg);
+    }
+  }
+
+  // Smart non-overlapping labels (draw behind hover dots so hover never gets blocked)
+  const labelPts = pickLabels(active, frontSet);
+  const placed = placeLabels(labelPts, active);
+  const labelLayer = el("g", { "pointer-events": "none" }, svg);
+  for (const l of placed) {
+    // Leader line if offset is sizable
+    const dist = Math.hypot(l.dx, l.dy);
+    if (dist > 14) {
+      el("line", {
+        x1: l.px, y1: l.py,
+        x2: l.px + l.dx * 0.65, y2: l.py + l.dy * 0.65,
+        stroke: "#94a3b8", "stroke-width": 0.85, opacity: 0.7
+      }, labelLayer);
+    }
+    const t = el("text", {
+      x: l.px + l.dx, y: l.py + l.dy,
+      "text-anchor": l.anchor,
+      fill: l.d._isFrontier ? "#0f172a" : "#334155",
+      "font-size": l.d._isFrontier ? 11.4 : 10.6,
+      "font-weight": l.d._isFrontier ? 700 : 500,
+    }, labelLayer);
+    t.textContent = l.text;
+  }
+
+  // Scatter points
+  const dotLayer = el("g", {}, svg);
+  for (const d of active) {
+    const cx = sx(d._x), cy = sy(d.index);
+    const r = d._isFrontier ? 6.2 : 5.0;
+    const c = el("circle", {
+      cx, cy, r,
+      fill: d.broken ? "#ffffff" : d.color,
+      stroke: d.broken ? d.color : (d._isFrontier ? "#0f172a" : "#ffffff"),
+      "stroke-width": d.broken ? 2.2 : (d._isFrontier ? 1.8 : 1.3),
+      style: "cursor: pointer; transition: r 0.1s ease;"
+    }, dotLayer);
+
+    c.addEventListener("mouseenter", (e) => {
+      c.setAttribute("r", r + 2.8);
+      showTooltip(e, d);
+    });
+    c.addEventListener("mousemove", moveTooltip);
+    c.addEventListener("mouseleave", () => {
+      c.setAttribute("r", r);
+      hideTooltip();
+    });
+  }
+}
+
+function setPct(v) {
+  expertPct = Number(v);
+  slider.value = expertPct;
+  pctVal.textContent = expertPct + "%";
+  document.querySelectorAll("button.preset").forEach(btn => {
+    btn.classList.toggle("active", Number(btn.dataset.pct) === expertPct);
+  });
+  render();
+}
+
+slider.addEventListener("input", () => setPct(slider.value));
+document.querySelectorAll("button.preset").forEach(btn => {
+  btn.addEventListener("click", () => setPct(btn.dataset.pct));
+});
+toggleAll.addEventListener("change", () => {
+  showMoreLabels = toggleAll.checked;
+  render();
+});
+
+buildLegend();
+render();
+</script>
+</body>
+</html>
